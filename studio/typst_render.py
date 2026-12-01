@@ -31,6 +31,34 @@ def fmt_date(iso: str) -> str:
     return f"{d.day} {d.strftime('%B')} {d.year}"
 
 
+def fmt_date_dotted(iso: str) -> str:
+    """15.02.2026, as some journals print their history dates."""
+    d = dt.date.fromisoformat(iso)
+    return f"{d.day:02d}.{d.month:02d}.{d.year}"
+
+
+def citation_line(record: dict, loc: str, insert: bool) -> dict:
+    """The parts of a "Cite this article" line: authors, title, journal,
+    volume(issue), year, pages and DOI. Missing parts become "[Insert ...]"
+    in insert mode and are left out otherwise."""
+    pub = record["publication"]
+    j = record["journal"]
+
+    def val(v, what):
+        return str(v) if v not in (None, "") else (INSERT.format(what) if insert else "")
+    authors = ", ".join(a["full_name"] for a in record["authors"]) or val(None, "author names")
+    vol, iss = val(pub.get("volume"), "volume"), val(pub.get("issue"), "issue")
+    return {
+        "authors": authors.rstrip("."),
+        "title": plain(record["title"]["en"]).rstrip("."),
+        "journal": j.get("title") or "",
+        "volume_issue": f"{vol}({iss})" if vol or iss else "",
+        "year": val(pub.get("year"), "year"),
+        "pages": val(loc, "pages"),
+        "doi": f"https://doi.org/{pub['doi']}" if pub.get("doi") else None,
+    }
+
+
 def with_cite_anchors(record: dict) -> tuple[dict, set]:
     """A copy of the record in which the first citation of each reference,
     in reading order (body text first, then captions and tables), carries
@@ -288,6 +316,9 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
     colors = dict({"primary": "#1f3b63", "accent": "#b5532a", "rule": "#9aa7b8", "muted": "#5b6573", "ink": "#000000"},
                   **(branding.get("colors") or {}))
     colors.setdefault("link", colors["primary"])   # citation numbers, cross-references, DOIs
+    colors.setdefault("band", colors["primary"])   # header band (header_style: band)
+    colors.setdefault("shade", "#e8eef5")          # shaded abstract (abstract_box: shaded)
+    colors.setdefault("frame", colors["primary"])  # access and citation boxes
     margins = layout.get("margins") or {}
     columns = atype.get("columns", layout.get("columns", 2))
     style = {
@@ -300,6 +331,8 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
         "house": {"masthead": "band", "title_case": "as-is", "title_size": 17, "title_align": "left",
                   "abstract_box": "variant", "abstract_heading": None, "keywords_label": "Keywords",
                   "header_style": "split", "heading_color": "primary", "first_line_indent": 1.0,
+                  "footer_style": "standard", "access_box": False, "corresponding_note": False,
+                  "cite_box": False, "date_format": "long",
                   **(layout.get("house") or {})},
     }
     for k in ("top", "bottom", "inside", "outside"):
@@ -348,7 +381,9 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
         })
     corr = [a for a in record["authors"] if a.get("corresponding")]
     correspondence = "; ".join(f"{a['full_name']}" + (f", {a['email']}" if a.get("email") else "") for a in corr) or None
-    dates = [(k.capitalize(), fmt_date(v["value"])) for k, v in record["dates"].items()
+    house_cfg = layout.get("house") or {}
+    dfmt = fmt_date_dotted if house_cfg.get("date_format") == "dotted" else fmt_date
+    dates = [(k.capitalize(), dfmt(v["value"])) for k, v in record["dates"].items()
              if v and v.get("value") and v.get("verified")]
     affiliations = [{"label": a["label"], "text": a["raw"]} for a in record["affiliations"]]
     if insert:
@@ -361,7 +396,19 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
             affiliations = [{"label": "1", "text": INSERT.format("department, institution, city, country")}]
         correspondence = "; ".join(f"{a['full_name']}, " + (a.get("email") or INSERT.format("email")) for a in corr) \
             or INSERT.format("corresponding author name and email")
-        dates = insert_dates(record, fmt_date)
+        dates = insert_dates(record, dfmt)
+
+    history = []
+    for k in ("received", "revised", "accepted"):
+        v = record["dates"].get(k) or {}
+        if v.get("value") and v.get("verified"):
+            history.append((k.capitalize(), dfmt(v["value"])))
+        elif insert:
+            history.append((k.capitalize(), INSERT.format("date")))
+    corr_view = [{"name": a["full_name"], "email": a.get("email") or (INSERT.format("email") if insert else None)}
+                 for a in corr]
+    if insert and not corr_view:
+        corr_view = [{"name": INSERT.format("corresponding author name"), "email": INSERT.format("email")}]
 
     abstract = None
     if record["abstract"]["sections"]:
@@ -395,16 +442,27 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
         if v:
             declarations.append({"heading": heads.get(key) or DECLARATION_LABELS[key], "blocks": _prepare_blocks(v, ctx)})
 
+    if insert:
+        # A declaration the article type requires and the record lacks gets
+        # a placeholder in the proof, so the authors see what to supply.
+        have = {k for k in order if record["declarations"].get(k)}
+        for key in atype.get("required_declarations") or []:
+            if key not in have:
+                declarations.append({"heading": heads.get(key) or DECLARATION_LABELS[key],
+                                     "blocks": [{"t": "para", "c": [text(INSERT.format(
+                                         DECLARATION_LABELS[key].lower() + " statement"))]}]})
     refs = format_references(record, profile)
     hdr_values = {
         "journal_abbreviation": j.get("abbreviation"), "journal_title": j.get("title"), "year": pub.get("year"),
         "volume": pub.get("volume"), "issue": pub.get("issue"), "locator": loc, "doi_url": doi_url,
         "first_author_surname": record["authors"][0]["family"] if record["authors"] else "",
         "short_title": record.get("short_title") or short_title(plain(record["title"]["en"])),
+        "first_author": (record["authors"][0]["full_name"] + (" et al." if len(record["authors"]) > 1 else ""))
+                        if record["authors"] else "",
     }
     if insert:
         for k, what in (("year", "year"), ("volume", "volume"), ("issue", "issue"), ("locator", "pages"),
-                        ("first_author_surname", "first author")):
+                        ("first_author_surname", "first author"), ("first_author", "first author")):
             if hdr_values.get(k) in (None, ""):
                 hdr_values[k] = INSERT.format(what)
     lic = record.get("license")
@@ -450,6 +508,13 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
         "footer": _template_fill(layout.get("footer", "{doi_url}"), hdr_values),
         "supplementary": record.get("supplementary") or [],
         "doi_placeholder": INSERT.format("DOI") if insert and not doi_url else None,
+        "history": history,
+        "corresponding": corr_view,
+        "citation": citation_line(record, loc, insert),
+        "issn_values": [v for v in (j.get("issn_print"), j.get("issn_online")) if v],
+        "qr": None,             # set by write_sources when a QR code is drawn
+        "qr_url": (record.get("urls") or {}).get("landing_live") or j.get("homepage") or None,
+        "license_badge": None,  # set by write_sources from branding.license_badge
     }
     facts = {"references": refs, "math_failed": [e for e in exprs if e not in math], "notes": render_notes,
              "tables": {k: {"wide": v["wide"], "long": v["long"]} for k, v in tables.items()}}
@@ -488,8 +553,31 @@ def _length(v: Any) -> float:
     return round(float(m.group(1)) * _UNIT_PT[m.group(2) or "mm"], 3)
 
 
+def qr_svg(url: str) -> str | None:
+    """A QR code for the access box, as SVG. Needs the pure-Python ``segno``
+    package; without it the box prints no code and the report says so."""
+    try:
+        import segno
+    except ImportError:
+        return None
+    import io
+    buf = io.BytesIO()
+    segno.make(url, error="m").save(buf, kind="svg", border=1, xmldecl=False, svgns=True)
+    return buf.getvalue().decode("utf-8")
+
+
 def write_sources(view: dict, profile: Profile, record_media: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    house = view["style"]["house"]
+    if house.get("access_box") and view.get("qr_url"):
+        svg = qr_svg(view["qr_url"])
+        if svg:
+            (out_dir / "qr.svg").write_text(svg, encoding="utf-8")
+            view["qr"] = "qr.svg"
+    badge = profile.asset_path("license_badge")
+    if badge and house.get("cite_box"):
+        shutil.copyfile(badge, out_dir / ("license-badge" + badge.suffix))
+        view["license_badge"] = "license-badge" + badge.suffix
     (out_dir / "data.json").write_text(json.dumps(view, ensure_ascii=False, indent=1), encoding="utf-8")
     shutil.copyfile(config.TYPST_DIR / "lib.typ", out_dir / "article.typ")
     logo = profile.logo_path()

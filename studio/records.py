@@ -105,6 +105,15 @@ def merge(extracted: dict, editor: dict, profile: Profile, article_id: str, arti
         for item in rec.get(coll, []):
             if item.get("id") in patch:
                 item.update(copy.deepcopy(patch[item["id"]]))
+    # An import finding about a list the editor has since supplied whole
+    # (no authors found, byline guessed) no longer describes the record.
+    # It is kept, marked superseded, so the history stays readable.
+    for fl in rec.get("flags", []):
+        if fl.get("field") in base and fl.get("field") in ("authors", "affiliations") \
+                and fl.get("severity") in ("blocked", "warning", "manual"):
+            fl["superseded_severity"] = fl["severity"]
+            fl["severity"] = "superseded"
+            fl["message"] = "Superseded by editor metadata: " + fl["message"]
     rec["article_id"] = article_id
     rec["journal_id"] = profile.id
     rec["article_type"] = editor.get("article_type") or article_type

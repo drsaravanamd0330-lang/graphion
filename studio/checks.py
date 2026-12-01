@@ -300,6 +300,10 @@ def record_checks(record: dict, profile: Profile) -> list[Finding]:
     if uncited and cited:
         F(Finding("references-uncited", WARNING, "Uncited references",
                   f"Never cited in the text: {', '.join(r.replace('ref', '') for r in uncited)}.", "references"))
+    elif ref_ids and not cited:
+        F(Finding("references-uncited", MANUAL, "No in-text citations",
+                  f"The reference list has {len(ref_ids)} entries and the text cites none of them. "
+                  "Ask the authors to add the citation numbers; Studio does not place them.", "references"))
     first_seen = []
     for n in walk_inlines(record):
         if n.get("t") == "cite":

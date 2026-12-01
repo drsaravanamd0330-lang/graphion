@@ -181,6 +181,28 @@ Every command calls the same code as the web interface.
 | `python -m studio evidence JOURNAL doaj\|scopus\|wos` | indexing evidence for a journal |
 | `python -m studio serve [--port 5070]` | the web interface on 127.0.0.1 |
 
+## House styles
+
+`layout.house` in a journal profile switches the first page and page furniture
+to match a journal's own model, without touching the article content. The
+AJOMR profile (`mcmed-international/ajomr`, from the journal's model layout)
+uses all of them:
+
+| key | values |
+| --- | --- |
+| `masthead` | `band` (default), `boxed`, `ajomr` (logo, journal name between rules, ISSN, URL and article type) |
+| `header_style` | `split` (default), `left-italic`, `band` (coloured band with the running head) |
+| `footer_style` | `standard` (default, licence on page 1), `page-word` ("1 \| P a g e") |
+| `abstract_box` | `variant` (default), `framed`, `shaded` |
+| `access_box` | `true`: "Access this article online" box with home page, QR code, history dates and DOI |
+| `corresponding_note` | `true`: corresponding author at the foot of column 1 on page 1 |
+| `cite_box` | `true`: "Cite this article" box and the licence badge (`branding.license_badge`) on the last page |
+| `date_format` | `long` (default, 1 July 2026) or `dotted` (01.07.2026) |
+
+The QR code needs the `segno` package (in the requirements); without it the
+box prints no code. A required declaration the article lacks prints as
+`[Insert ... statement]` when `missing: insert` is set.
+
 ## Missing values on a proof
 
 A journal can print `[Insert ...]` where a value is missing (authors,
