@@ -138,9 +138,38 @@
 #let author-line = {
   let parts = D.authors.map(a => {
     let marks = a.sup + if a.corresponding { "*" } else { "" }
-    [#a.name#super(marks)#if a.orcid != none [ #orcid-mark(a.orcid)]]
+    [#a.name#super(typographic: false, marks)#if a.orcid != none [ #orcid-mark(a.orcid)]]
   })
   parts.join([, ])
+}
+
+// AJOMR-style masthead: logo at the left; between two rules the journal name
+// over two lines and the ISSN at the right; below, the journal URL and the
+// article type.
+#let ajomr-masthead = {
+  let m = D.masthead
+  let t = m.journal_title
+  let at = t.position(" of ")
+  let (l1, l2) = if at != none and at < 30 { (t.slice(0, at + 3), t.slice(at + 4)) } else { (none, t) }
+  let rule = line(length: 100%, stroke: 1pt + C("rule"))
+  grid(columns: if m.logo != none { (70pt, 1fr) } else { (1fr,) }, column-gutter: 8pt, align: horizon,
+    ..if m.logo != none { (image(m.logo, width: 64pt, alt: t + " logo"),) } else { () },
+    {
+      rule
+      v(-2pt)
+      grid(columns: (1fr, auto), align: (left + horizon, right + top),
+        text(size: 15pt, fill: C("ink"), [#if l1 != none [#l1 \ ]#l2]),
+        text(size: 9pt, if D.issn_values.len() > 0 { D.issn_values.map(v => [ISSN - #v]).join(linebreak()) }
+                        else { text(fill: red)[ISSN not configured] }))
+      v(-2pt)
+      rule
+      v(-1pt)
+      grid(columns: (1fr, auto), align: (left + horizon, right + horizon),
+        text(size: 8.5pt, weight: "bold", link(m.url, m.url.replace("https://", "").replace("http://", ""))),
+        text(size: 10.5pt, weight: "bold", fill: C("accent"), D.article_type_label))
+      v(-2pt)
+      line(length: 100%, stroke: 0.6pt + C("rule"))
+    })
 }
 
 #let masthead = {
@@ -168,7 +197,10 @@
           text(size: 7.5pt, link(m.url, m.url.replace("https://", "").replace("http://", ""))),
           text(size: 7.5pt, m.issn_lines.join(linebreak())))
       })))
+  } else if H.masthead == "ajomr" {
+    ajomr-masthead
   } else { band }
+  if H.masthead != "ajomr" {
   v(5pt)
   grid(columns: (1fr, auto), align: (left + horizon, right + horizon),
     text(font: S.fonts.sans, size: 8pt, weight: "bold", fill: C("accent"), upper(D.article_type_label)),
@@ -177,6 +209,7 @@
     align(right, text(font: S.fonts.sans, size: 7.5pt, link(D.doi_url, D.doi_url)))
   } else if D.doi_placeholder != none {
     align(right, text(font: S.fonts.sans, size: 7.5pt, [DOI: #D.doi_placeholder]))
+  }
   }
 }
 
@@ -189,7 +222,21 @@
   }
   let kw = if D.keywords != "" { par[#text(weight: "bold", fill: C("primary"))[#H.keywords_label:] #D.keywords] }
   let inner = [#heading-text #v(2pt) #set text(size: S.size * 0.92pt); #set par(first-line-indent: 0pt); #secs #kw]
-  if H.abstract_box == "framed" {
+  if H.abstract_box == "shaded" {
+    // Light shaded panel, heading and keyword label in black bold.
+    let secs2 = for s in D.abstract.sections {
+      par(justify: true)[#if s.label != none [#text(weight: "bold")[#s.label:] ]#inl(s.c)]
+    }
+    let kw2 = if D.keywords != "" { v(4pt); par(justify: true)[#text(weight: "bold")[#H.keywords_label] #D.keywords] }
+    block(width: 100%, fill: C("shade"), inset: (x: 5pt, y: 5pt), {
+      set text(size: S.size * 1pt)
+      set par(first-line-indent: 0pt, spacing: 0.55em)
+      text(weight: "bold", if H.abstract_heading != none { H.abstract_heading } else { D.abstract.heading })
+      v(1pt)
+      secs2
+      kw2
+    })
+  } else if H.abstract_box == "framed" {
     // Double rule frame in the accent colour.
     block(width: 100%, stroke: 2.2pt + C("accent"), inset: 2pt,
       block(width: 100%, stroke: 0.6pt + C("accent"), inset: 8pt, inner))
@@ -202,6 +249,25 @@
   } else { inner }
 }
 
+// "Access this article online": home page, QR code, history dates and DOI.
+#let access-box = {
+  let frame = 0.7pt + C("frame")
+  let home = [Home page: \ #link(D.masthead.url, text(fill: C("link"), weight: "bold", underline(D.masthead.url)))]
+  let qr = [#text(weight: "bold")[Quick Response code] \
+    #if D.qr != none { image(D.qr, width: 48pt, alt: "QR code linking to " + D.qr_url) }]
+  let dates = D.history.map(d => [#text(weight: if d.at(0) == "Received" { "regular" } else { "bold" })[#d.at(0):]#d.at(1)])
+  let doi = if D.doi_url != none [DOI: #link(D.doi_url, D.doi_url)]
+            else if D.doi_placeholder != none [DOI: #D.doi_placeholder]
+  set text(size: 8pt)
+  set par(first-line-indent: 0pt, justify: false)
+  table(columns: (1fr, 1fr, 1fr), stroke: frame, align: center + horizon, inset: (x: 4pt, y: 2.5pt),
+    table.cell(colspan: 3)[Access this article online],
+    table.cell(colspan: 2, inset: 6pt, home), table.cell(inset: 4pt, qr),
+    ..if dates.len() == 3 { dates } else { (table.cell(colspan: 3, dates.join([ · ])),) },
+    ..if doi != none { (table.cell(colspan: 3, doi),) } else { () },
+  )
+}
+
 #let front = {
   masthead
   v(8pt)
@@ -211,6 +277,21 @@
   if D.title_original != none {
     block(above: 4pt, text(size: 12pt, style: "italic", fill: C("muted"), lang: D.title_original_lang, inl(D.title_original)))
   }
+  if H.masthead == "ajomr" {
+    // Bold byline; affiliations in black; correspondence and dates are
+    // printed in the column note and the access box instead.
+    v(6pt)
+    block(text(size: 12pt, weight: "bold", author-line))
+    block(above: 8pt, {
+      set text(size: 8pt)
+      set par(first-line-indent: 0pt, justify: true, spacing: 0.45em)
+      for a in D.affiliations { par[#super(typographic: false, a.label)#a.text] }
+    })
+    v(6pt)
+    abstract-block
+    if H.access_box { v(6pt); access-box }
+    v(4pt)
+  } else {
   v(4pt)
   block(text(size: 10.5pt, author-line))
   block(above: 5pt, {
@@ -224,6 +305,7 @@
   v(6pt)
   line(length: 100%, stroke: 0.5pt + C("rule"))
   v(4pt)
+  }
 }
 
 // ------------------------------------------------------------------ document
@@ -231,7 +313,7 @@
 #set document(title: D.document_title, author: D.meta_authors, keywords: D.keyword_list)
 #set text(font: S.fonts.body, size: S.size * 1pt, lang: D.lang, hyphenate: true)
 #set par(justify: true, leading: 0.55em, spacing: 0.75em, first-line-indent: (amount: H.first_line_indent * 1em, all: false))
-#show heading: set text(font: S.fonts.heading, fill: C(H.heading_color))
+#show heading: set text(font: S.fonts.heading, fill: C(H.heading_color), hyphenate: false)
 #show heading.where(level: 1): it => block(above: 1.1em, below: 0.6em, sticky: true, text(size: S.size * 1.12pt, weight: "bold", it.body))
 #show heading.where(level: 2): it => block(above: 0.9em, below: 0.5em, sticky: true, text(size: S.size * 1pt, weight: "bold", style: "italic", it.body))
 #show heading.where(level: 3): it => block(above: 0.8em, below: 0.4em, sticky: true, text(size: S.size * 1pt, style: "italic", it.body))
@@ -257,7 +339,13 @@
   columns: S.columns,
   header: context {
     let p = counter(page).get().first()
-    if H.header_style == "left-italic" {
+    if H.header_style == "band" {
+      // A coloured band across the text width with the running head in
+      // white italic, on every page.
+      block(width: 100%, fill: C("band"), inset: (y: 2.2pt), align(center,
+        text(font: S.fonts.sans, style: "italic", size: 7.5pt, fill: white,
+          if calc.even(p) { D.header.even } else { D.header.odd })))
+    } else if H.header_style == "left-italic" {
       set text(size: 7.5pt, fill: C("muted"))
       grid(columns: (1fr, auto), align: (left + bottom, right + bottom),
         text(style: "italic", if calc.even(p) { D.header.even } else { D.header.odd }), text(size: 9pt, str(p)))
@@ -272,7 +360,12 @@
   },
   footer: context {
     let p = counter(page).get().first()
-    if p == 1 { first-footer } else {
+    if H.footer_style == "page-word" {
+      // "1 | P a g e" under a hairline, on every page.
+      line(length: 100%, stroke: 0.4pt + luma(190))
+      v(-4pt)
+      text(font: S.fonts.sans, size: 10pt)[#text(weight: "bold")[#p |] #text(fill: C("muted"), tracking: 2.2pt)[Page]]
+    } else if p == 1 { first-footer } else {
       set text(size: 6.5pt, fill: C("muted"), font: S.fonts.sans)
       align(center, D.footer)
     }
@@ -284,6 +377,20 @@
 #set columns(gutter: S.column_gap * 1pt)
 
 #place(top, float: true, scope: "parent", clearance: 10pt, front)
+
+#if H.corresponding_note and D.corresponding.len() > 0 {
+  // Foot of the first column on page 1, as the model sets it.
+  place(bottom, float: true, clearance: 8pt, block(width: 100%, {
+    set par(first-line-indent: 0pt, justify: false, spacing: 0.3em)
+    line(length: 100%, stroke: 1pt + C("ink"))
+    v(-2pt)
+    text(size: 9pt)[Corresponding Author]
+    for c in D.corresponding {
+      par(text(size: 10pt, weight: "bold", c.name))
+      if c.email != none { par(text(size: 8.5pt)[Email: #c.email]) }
+    }
+  }))
+}
 
 #blocks(D.body)
 
@@ -311,4 +418,29 @@
     let up = if r.back != none [ #link(label(r.back), text(fill: C("link"))[↑])] else []
     [#block(above: 3pt, grid(columns: (1.8em, 1fr), num, [#inl(r.c)#up]))#label(r.id)]
   }
+}
+
+#if H.cite_box {
+  // "Cite this article" box and the licence badge, across both columns at
+  // the foot of the last page.
+  let c = D.citation
+  place(bottom, float: true, scope: "parent", clearance: 12pt, block(width: 100%, breakable: false, {
+    set par(first-line-indent: 0pt, justify: false)
+    block(width: 100%, stroke: (top: 0.8pt + C("frame"), left: 0.8pt + C("frame"), right: 0.8pt + C("frame"),
+                                bottom: 2pt + C("frame")), inset: 6pt, text(size: S.size * 1pt)[
+      #text(weight: "bold")[Cite this article:] \
+      #c.authors. #c.title. #emph(c.journal), #c.volume_issue, #c.year, #c.pages.#if c.doi != none [ #link(c.doi, c.doi)]
+    ])
+    v(10pt)
+    if D.license != none {
+      align(center, {
+        if D.license_badge != none {
+          let badge = image(D.license_badge, width: 62pt, alt: "Creative Commons licence badge")
+          if D.license.url != none { link(D.license.url, badge) } else { badge }
+          v(2pt)
+        }
+        text(weight: "bold", size: S.size * 1pt, D.license.statement)
+      })
+    }
+  }))
 }

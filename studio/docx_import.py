@@ -484,7 +484,7 @@ def _strip_strong_lead(inlines: list[dict]) -> tuple[str | None, list[dict]]:
     s = plain(inlines)
     m = re.match(r"^(Background|Objectives?|Aims?|Introduction|Methods?|Materials and Methods|Design|Setting|"
                  r"Participants|Interventions?|Results?|Findings|Conclusions?|Discussion|Case Presentation|"
-                 r"Case Description)\s*:\s*", s)
+                 r"Case Description|Review approach|Review methods?|Main findings|Key findings|Evidence)\s*:\s*", s)
     if m:
         cut = m.end()
         first = inlines[0]

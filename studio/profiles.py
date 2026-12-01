@@ -62,6 +62,14 @@ class Profile:
         p = (self.path / name).resolve()
         return p if p.is_file() and self.path.resolve() in p.parents else None
 
+    def asset_path(self, key: str) -> Path | None:
+        """A branding file other than the logo (``branding.license_badge``)."""
+        name = (self.data.get("branding") or {}).get(key)
+        if not name:
+            return None
+        p = (self.path / name).resolve()
+        return p if p.is_file() and self.path.resolve() in p.parents else None
+
     def csl_path(self) -> Path:
         name = (self.data.get("references") or {}).get("csl", "vancouver-nlm.csl")
         local = self.path / name

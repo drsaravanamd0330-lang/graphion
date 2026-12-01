@@ -293,3 +293,64 @@ def test_cli_uses_the_same_pipeline(env, approved, capsys):
     assert "Ready for editorial review" in capsys.readouterr().out
     assert main(["export", approved, "--revision", "1"]) == 0
     assert "reproduced" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ AJOMR house style
+
+AJOMR = "mcmed-international/ajomr"
+
+
+def test_ajomr_layout_follows_the_model(env):
+    """The AJOMR profile reproduces its model layout: header band, two-line
+    masthead with ISSN, access box with QR code and history dates, the
+    corresponding-author note, "Cite this article" box and licence badge,
+    US Letter pages, and "[Insert ...]" where the proof lacks data."""
+    from pypdf import PdfReader
+    from studio import pipeline, store
+    aid = pipeline.import_article(env["docx"], AJOMR, "review", META)
+    res = pipeline.render(aid)
+    assert res["status"] != "failed"
+    rdir = store.revision_dir(aid, res["number"])
+    reader = PdfReader(str(rdir / "article.pdf"))
+    w, h = (float(x) for x in reader.pages[0].mediabox[2:])
+    assert (round(w), round(h)) == (612, 792)          # US Letter, as the model
+    t = _norm(_pdf_text(rdir / "article.pdf"))
+    for needle in ("American Journal of", "Oral Medicine and Radiology", "ISSN - 2394-7721", "Review Article",
+                   "Access this article online", "Quick Response code", "Received:",
+                   "Corresponding Author", "Cite this article:",
+                   "Attribution-NonCommercial-NoDerivatives 4.0 International"):
+        assert needle in t, needle
+    assert (rdir / "qr.svg").is_file() and (rdir / "license-badge.png").is_file()
+    view = store.read_json(rdir / "data.json")
+    assert view["history"][0] == ["Received", "02.03.2026"]  # dotted dates from the sample metadata
+    assert view["citation"]["journal"] == "American Journal of Oral Medicine and Radiology"
+    assert view["header"]["odd"].endswith("2026;3(2):101-108.")
+
+
+def test_no_in_text_citations_is_reported(env, approved):
+    """A reference list the text never cites is a finding, not a pass."""
+    import copy
+    from studio import checks, pipeline
+    from studio.model import walk_inlines
+    from studio.profiles import load_profile
+    rec = copy.deepcopy(pipeline.load_record(approved))
+    for n in walk_inlines(rec):
+        if n.get("t") == "cite":
+            n.clear()
+            n.update({"t": "text", "v": ""})
+    found = {f.check: f for f in checks.record_checks(rec, load_profile(MCMED))}
+    assert found["references-uncited"].status == "manual"
+    assert "cites none" in found["references-uncited"].explanation
+
+
+def test_editor_author_list_supersedes_import_author_flags(env):
+    """Authors supplied whole in the editor metadata replace the byline
+    guess, so "no authors found" no longer blocks the proof."""
+    from studio import pipeline
+    meta = {"authors": [{"id": "au1", "full_name": "Test Author", "given": "Test", "family": "Author",
+                         "affiliations": ["aff1"], "corresponding": True, "email": "author@example.org"}]}
+    aid = pipeline.import_article(env["docx"], MCMED, "original-research", meta)
+    rec = pipeline.load_record(aid)
+    author_flags = [f for f in rec["flags"] if f.get("field") == "authors"]
+    assert all(f["severity"] == "superseded" for f in author_flags)
+    assert not any(f.check.startswith("import:") and f.field == "authors" for f in pipeline.validate(aid))

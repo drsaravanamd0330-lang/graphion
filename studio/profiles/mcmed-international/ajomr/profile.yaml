@@ -1,0 +1,101 @@
+# AJOMR profile, built from the journal's model layout (ajomr - MODEL LAYOUT.docx,
+# supplied 2026-12-01). Values marked "verify" were read from that model and
+# have not been confirmed by the editor. Studio never invents an ISSN, DOI
+# prefix or licence.
+profile_version: 1
+journal:
+  title: "American Journal of Oral Medicine and Radiology"   # from the model masthead
+  abbreviation: "Am J Oral Med Radiol"                       # verify: official abbreviation
+  homepage: "http://www.mcmed.us/journal/ajomr"              # from the model masthead
+  language: en
+  issn_print:  {value: "", verified: false}
+  issn_online: {value: "2394-7721", verified: false}         # verify: the model prints "ISSN - 2394-7721" without saying print or online
+  editor_in_chief: ""
+branding:
+  logo: logo.jpeg                                            # from the model
+  license_badge: license-badge.png                           # CC BY-NC-ND badge from the model
+  # Colours read from the model: header band 548DD4, abstract shading B6DDE8,
+  # teal rules and the article type in 31849B.
+  colors: {primary: "#31849B", accent: "#31849B", rule: "#7FB2C9", muted: "#7F7F7F", ink: "#000000",
+           link: "#0B5CAD", band: "#548DD4", shade: "#B6DDE8", frame: "#4F81BD"}
+  fonts: {body: "Liberation Serif", heading: "Liberation Serif", sans: "Carlito", size: 10}
+layout:
+  page: us-letter            # the model is US Letter (8.5 x 11 in)
+  margins: {top: 25.4mm, bottom: 25.4mm, inside: 19mm, outside: 20.6mm}
+  columns: 2
+  column_gap: 9mm
+  # The model's header band: "Dr. Tamilselvan D. / American Journal of Oral
+  # Medicine and Radiology. 2026;13(1):01-09."
+  running_header: "{first_author} / {journal_title}. {year};{volume}({issue}):{locator}."
+  running_header_even: "{first_author} / {journal_title}. {year};{volume}({issue}):{locator}."
+  footer: ""
+  table_font_size: 8
+  house:
+    masthead: ajomr
+    title_case: upper
+    title_size: 16
+    title_align: left
+    abstract_box: shaded
+    abstract_heading: "ABSTRACT"
+    keywords_label: "Key words:-"
+    header_style: band
+    footer_style: page-word        # "1 | P a g e" with a rule above, every page
+    heading_color: ink
+    heading_case: as-is
+    first_line_indent: 2.0
+    access_box: true               # "Access this article online" box with QR code and dates
+    corresponding_note: true       # "Corresponding Author" at the foot of column one, page 1
+    cite_box: true                 # "Cite this article" box and licence badge at the end
+    date_format: dotted            # 15.02.2026
+    missing: insert                # print "[Insert ...]" in the proof where a value is missing
+article_types:
+  original-research:
+    label: Research Article
+    template: research
+    abstract: {required: true, structured: false, max_words: 300}
+    keywords: {min: 3, max: 8}
+    required_declarations: [conflicts]
+  review:
+    label: Review Article
+    template: review
+    abstract: {required: true, structured: false, max_words: 350}
+    keywords: {min: 3, max: 10}
+    required_declarations: [conflicts]
+  case-report:
+    label: Case Report
+    template: case-report
+    abstract: {required: true, structured: false, max_words: 250}
+    keywords: {min: 3, max: 6}
+    required_declarations: [conflicts, consent]
+  editorial:
+    label: Editorial
+    template: editorial
+    columns: 1
+    abstract: {required: false}
+    keywords: {min: 0, max: 6}
+    required_declarations: [conflicts]
+declarations_order: [funding, conflicts, contributions, data_availability, acknowledgements, ethics, consent, trial_registration]
+references:
+  csl: vancouver-nlm.csl      # the model numbers its references
+  in_text: bracket            # the model cites as "trials[1]"
+numbering:
+  model: pages                # the model gives a page range (01-09)
+  locator_format: "{first_page}-{last_page}"
+license:
+  # From the model's closing badge. verify: the badge image says 3.0 and the
+  # caption says 4.0; this follows the caption.
+  verified: false
+  default:
+    type: CC BY-NC-ND 4.0
+    url: "https://creativecommons.org/licenses/by-nc-nd/4.0/"
+    statement: "Attribution-NonCommercial-NoDerivatives 4.0 International"
+policies:
+  open_access: null           # verify
+urls: {}
+crossref:
+  doi_prefix: ""
+  depositor_name: ""
+  depositor_email: ""
+  registrant: ""
+jats:
+  publisher_loc: ""
