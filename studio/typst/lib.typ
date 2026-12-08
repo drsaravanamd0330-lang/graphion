@@ -213,6 +213,10 @@
     for c in D.contacts { par[#c.name: #c.email] }
   }
   for a in D.affiliations { par[#super(typographic: false, a.label)#a.text] }
+  if D.license != none {
+    v(3pt)
+    par[#D.license.statement #if D.license.url != none [#link(D.license.url, D.license.url)]]
+  }
 }
 
 #let masthead = {

@@ -82,8 +82,12 @@ numbering:
   model: pages                # the model gives a page range (1-18)
   locator_format: "{first_page}–{last_page}"
 license:
-  verified: false             # the model prints no licence
-  default: {}
+  # CC BY 4.0 confirmed by the production editor on 2026-12-08 (the model prints none).
+  verified: true
+  default:
+    type: CC BY 4.0
+    url: "https://creativecommons.org/licenses/by/4.0/"
+    statement: "This is an open access article distributed under the terms of the Creative Commons Attribution 4.0 International License (CC BY 4.0), which permits use, distribution and reproduction in any medium, provided the original work is properly cited."
 policies:
   open_access: null           # verify
 urls: {}

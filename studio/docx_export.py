@@ -231,6 +231,35 @@ def build_docx(view: dict, fulltext: Path, logo: Path | None, out: Path, timesta
                         if i == 0 and rpr.find(qn("w:b")) is None:
                             rpr.append(OxmlElement("w:b"))
 
+    # Figures: Pandoc sizes every image at its own width, which overruns the
+    # column. Each one is scaled to fit (column or full width, height capped
+    # so the caption stays on the page) and a figure the PDF sets across both
+    # columns sits with its caption in a one-column section, like wide tables.
+    cols_n = int(st.get("columns", 2))
+    gap = _mm(st.get("column_gap"), 6)
+    col_w = (text_w - Mm(gap) * (cols_n - 1)) / cols_n if cols_n > 1 else text_w
+    max_h = sec.page_height - sec.top_margin - sec.bottom_margin - Mm(45)
+    fig_wide = [bool(v.get("wide")) for v in (view.get("figures") or {}).values()]
+    fig_paras = [p for p in doc.paragraphs
+                 if "CaptionedFigure" in _pstyle(p._p) and p._p.find(".//" + qn("w:drawing")) is not None]
+    for n, p in enumerate(fig_paras):
+        wide_fig = (fig_wide[n] if n < len(fig_wide) else False) and cols_n > 1
+        _fit_drawing(p._p, int(text_w if wide_fig else col_w), int(max_h))
+        pf = p.paragraph_format
+        pf.first_line_indent, pf.left_indent = Pt(0), Pt(0)
+        pf.keep_with_next = True
+        pf.space_before, pf.space_after = Pt(6), Pt(2)
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        last = p._p
+        nxt = last.getnext()
+        if nxt is not None and nxt.tag == qn("w:p") and "ImageCaption" in _pstyle(nxt):
+            last = nxt
+            cp = next(q for q in doc.paragraphs if q._p is nxt)
+            cp.paragraph_format.first_line_indent = Pt(0)
+            cp.paragraph_format.space_after = Pt(8)
+        if wide_fig:
+            _isolate_range(p._p, last, sec._sectPr, cols_n, gap)
+
     # References: ragged right and a size smaller, as in the PDF.
     # Each reference and table caption gets the bookmark its in-text links
     # point at (#ref3, #tab1), which Pandoc drops from list items.
@@ -356,6 +385,10 @@ def build_docx(view: dict, fulltext: Path, logo: Path | None, out: Path, timesta
         run(p, view["correspondence"], sz=7.5)
     if view.get("dates"):
         para(" · ".join(f"{k}: {v}" for k, v in view["dates"]), sz=7.5, after=6)
+    lic = view.get("license")
+    if lic:   # printed once, under the byline, as the PDF does
+        p = para(after=6)
+        run(p, lic["statement"] + (" " + lic["url"] if lic.get("url") else ""), sz=7.5)
 
     ab = view.get("abstract")
     if ab:
@@ -392,8 +425,7 @@ def build_docx(view: dict, fulltext: Path, logo: Path | None, out: Path, timesta
     run(hp, "\t", sz=7.5)
     _page_field(hp, size=7.5)
     fp = first.footer.paragraphs[0]
-    lic = view.get("license")
-    run(fp, (lic["statement"] + (" " + lic["url"] if lic.get("url") else "")) if lic else "No licence configured", sz=7, font=sans)
+    run(fp, view.get("footer") or "", sz=7, font=sans)
 
     cp = doc.core_properties
     cp.title = view.get("document_title") or title_text
@@ -429,10 +461,27 @@ def plain_inlines(nodes) -> str:
         return str(nodes or "")
 
 
+def _fit_drawing(p_el, max_w: int, max_h: int) -> None:
+    """Scale the inline images in a paragraph to fit max_w x max_h EMU,
+    keeping the aspect ratio. Never enlarges past the column width."""
+    from docx.oxml.ns import qn
+    a_ns = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    for ext in p_el.iter(qn("wp:extent")):
+        cx, cy = int(ext.get("cx")), int(ext.get("cy"))
+        if not cx or not cy:
+            continue
+        k = min(max_w / cx, max_h / cy)
+        nx, ny = int(cx * k), int(cy * k)
+        ext.set("cx", str(nx)), ext.set("cy", str(ny))
+        inline = ext.getparent()
+        for e in inline.iter("{%s}ext" % a_ns):
+            if e.get("cx") is not None:
+                e.set("cx", str(nx)), e.set("cy", str(ny))
+
+
 def _isolate_wide(tbl, body_sect, cols: int, gap_mm: float) -> None:
     """Continuous section breaks around a table (with its caption above and
     note below) so it spans the page while the text keeps its columns."""
-    from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     first, last = tbl, tbl
     prev, nxt = tbl.getprevious(), tbl.getnext()
@@ -440,6 +489,13 @@ def _isolate_wide(tbl, body_sect, cols: int, gap_mm: float) -> None:
         first = prev
     if nxt is not None and nxt.tag == qn("w:p") and "TableNote" in _pstyle(nxt):
         last = nxt
+    _isolate_range(first, last, body_sect, cols, gap_mm)
+
+
+def _isolate_range(first, last, body_sect, cols: int, gap_mm: float) -> None:
+    """Put the body elements first..last in a one-column section of their own."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
 
     def brk(n_cols):
         p = OxmlElement("w:p")
@@ -450,7 +506,7 @@ def _isolate_wide(tbl, body_sect, cols: int, gap_mm: float) -> None:
         rpr.append(sz)
         sp = copy.deepcopy(body_sect)
         for e in list(sp):
-            if e.tag in (qn("w:headerReference"), qn("w:footerReference"), qn("w:type")):
+            if e.tag in (qn("w:headerReference"), qn("w:footerReference"), qn("w:type"), qn("w:titlePg")):
                 sp.remove(e)
         t = OxmlElement("w:type")
         t.set(qn("w:val"), "continuous")
@@ -461,8 +517,24 @@ def _isolate_wide(tbl, body_sect, cols: int, gap_mm: float) -> None:
         p.append(ppr)
         return p
 
-    first.addprevious(brk(cols))   # ends the columned text before the table
+    prev = first.getprevious()
+    if prev is not None and _is_one_col_break(prev):
+        prev.getparent().remove(prev)   # adjoining wide item: extend that one-column section
+    else:
+        first.addprevious(brk(cols))   # ends the columned text before the table
     last.addnext(brk(1))           # ends the one-column table section
+
+
+def _is_one_col_break(p_el) -> bool:
+    """A run-less paragraph whose section break ends a one-column section."""
+    from docx.oxml.ns import qn
+    if p_el.tag != qn("w:p") or p_el.find(qn("w:r")) is not None:
+        return False
+    sp = p_el.find(qn("w:pPr") + "/" + qn("w:sectPr"))
+    if sp is None:
+        return False
+    c = sp.find(qn("w:cols"))
+    return c is not None and c.get(qn("w:num")) == "1"
 
 
 def _bookmark(p_el, name: str, counter: list) -> None:
