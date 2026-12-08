@@ -354,3 +354,32 @@ def test_editor_author_list_supersedes_import_author_flags(env):
     author_flags = [f for f in rec["flags"] if f.get("field") == "authors"]
     assert all(f["severity"] == "superseded" for f in author_flags)
     assert not any(f.check.startswith("import:") and f.field == "authors" for f in pipeline.validate(aid))
+
+
+CRBT = "sdn-publishers/crbt"
+
+
+def test_crbt_layout_follows_the_model(env):
+    """The CRBT profile reproduces its model: A4, publisher and journal logos
+    either side of the journal name and issue line, the article type bar,
+    numbered headings, and in-text citations printed in parentheses."""
+    from pypdf import PdfReader
+    from studio import pipeline, store
+    aid = pipeline.import_article(env["docx"], CRBT, "original-research", META)
+    res = pipeline.render(aid)
+    assert res["status"] != "failed"
+    rdir = store.revision_dir(aid, res["number"])
+    reader = PdfReader(str(rdir / "article.pdf"))
+    w, h = (float(x) for x in reader.pages[0].mediabox[2:])
+    assert (round(w), round(h)) == (595, 842)          # A4, as the model
+    t = _norm(_pdf_text(rdir / "article.pdf"))
+    for needle in ("Cancer Research and Biological Therapeutics", "Volume 3, Issue 2, 2026", "RESEARCH ARTICLE",
+                   "Keywords:"):
+        assert needle in t, needle
+    assert (rdir / "publisher-logo.png").is_file() and (rdir / "logo.png").is_file()
+    assert "1 1. Introduction" not in t                 # the fixture numbers its own headings
+    view = store.read_json(rdir / "data.json")
+    assert view["cite_form"] == "paren"
+    assert view["style"]["house"]["heading_numbering"] is False
+    html = (rdir / "fulltext.html").read_text(encoding="utf-8")
+    assert '<span class="cite">(' in html

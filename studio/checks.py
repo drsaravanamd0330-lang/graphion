@@ -310,7 +310,7 @@ def record_checks(record: dict, profile: Profile) -> list[Finding]:
             for r in n["refs"]:
                 if r not in first_seen and r in ref_ids:
                     first_seen.append(r)
-    if first_seen and (profile.data.get("references") or {}).get("in_text") in ("bracket", "superscript"):
+    if first_seen and (profile.data.get("references") or {}).get("in_text") in ("bracket", "superscript", "paren"):
         expected = [r for r in ref_ids if r in first_seen]
         if first_seen != expected:
             F(Finding("citation-order", WARNING, "Citation order",
@@ -407,7 +407,8 @@ WORD_RE = re.compile(r"[^\W\d_]+(?:['’-][^\W\d_]+)*")
 
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKC", s)
-    return s.replace("−", "-").replace("–", "-").replace("—", "-")
+    # Some fonts map a typeset hyphen to U+00AD or U+2010 in the PDF text.
+    return s.replace("−", "-").replace("–", "-").replace("—", "-").replace("\u00ad", "-").replace("\u2010", "-").replace("\u2019", "'")
 
 
 def record_text(record: dict) -> str:
@@ -537,10 +538,12 @@ def pdf_checks(pdf_path: Path, record: dict, compile_msgs: list[str]) -> list[Fi
         F(Finding("pdf-overflow", PASS, "Overflow or clipping", "No text reaches the page edge.", "", "pdf"))
 
     flat = re.sub(r"-\s*\n\s*", "", full)          # rejoin words hyphenated at line ends
-    flat_cmp = re.sub(r"[\s\-‐]+", "", flat).lower()
+    # Typst sets a typed apostrophe as a curly one, so apostrophes are left out
+    # of the comparison along with spaces and hyphens.
+    flat_cmp = re.sub(r"[\s\-‐']+", "", flat).lower()
 
     def present(s: str) -> bool:
-        return re.sub(r"[\s\-‐]+", "", _norm(s)).lower() in flat_cmp
+        return re.sub(r"[\s\-‐']+", "", _norm(s)).lower() in flat_cmp
 
     title = plain(record["title"]["en"])
     F(Finding("pdf-title", PASS if present(title) else BLOCKED, "Title in PDF",

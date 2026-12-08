@@ -49,8 +49,9 @@ NS = {
 
 DECLARATION_PATTERNS = [
     ("trial_registration", r"(clinical\s+)?trial\s+registration|registration\s+number"),
-    ("funding", r"funding|financial\s+support|grant\s+support"),
-    ("conflicts", r"conflicts?\s+of\s+interest|competing\s+interests?|declaration\s+of\s+interests?|disclosures?"),
+    ("funding", r"(funding|financial\s+support|grant\s+support)(\s+statement)?"),
+    ("conflicts", r"(conflicts?\s+of\s+interests?|competing\s+interests?|declaration\s+of\s+(competing\s+)?interests?"
+                  r"|disclosures?|declaration)(\s+statements?)?"),
     ("contributions", r"(authors?['’]?\s+)?contributions?|credit\s+authorship"),
     ("data_availability", r"data\s+(availability|sharing|accessibility)(\s+statement)?|availability\s+of\s+data"),
     ("acknowledgements", r"acknowledge?ments?"),
@@ -60,7 +61,8 @@ DECLARATION_PATTERNS = [
 REFERENCES_HEAD_RE = re.compile(r"^\s*(references|bibliography|literature\s+cited|works\s+cited)\s*$", re.I)
 ABSTRACT_HEAD_RE = re.compile(r"^\s*(abstract|summary)\s*:?\s*$", re.I)
 KEYWORDS_RE = re.compile(r"^\s*(key\s*words?|index\s+terms)\s*[:.]\s*", re.I)
-CAPTION_RE = re.compile(r"^\s*(Figure|Fig\.?|Table)\s+(\d+)\s*[.:|–-]\s*", re.I)
+# A part label such as "Figure 8f." is a caption too.
+CAPTION_RE = re.compile(r"^\s*(Figure|Fig\.?|Table)\s+(\d+[a-z]?)\s*[.:|–-]\s*", re.I)
 NOTE_AFTER_TABLE_RE = re.compile(r"^\s*(notes?|abbreviations?|source)\s*[:.]|^[A-Z][\w\-/]{0,12}, [a-z].*;", re.I)
 ORCID_RE = re.compile(r"(?:https?://orcid\.org/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -378,12 +380,44 @@ def _split_label_text(inlines: list[dict]) -> tuple[str, list[dict]]:
             ln = len(plain([n]))
             if consumed + ln <= cut:
                 consumed += ln
+            elif isinstance(n.get("c"), list):
+                # The label sits inside bold or italic ("**Table 1.** ..." or a
+                # wholly bold caption): drop it from inside the wrapper.
+                inner = _drop_chars(n["c"], cut - consumed)
+                if plain(inner).strip():
+                    out.append(dict(n, c=inner))
+                consumed = cut
             else:
                 out.append(n)
                 consumed = cut
     kind = m.group(1).lower()
     word = "Table" if kind.startswith("tab") else "Figure"
     return f"{word} {m.group(2)}", _merge(out)
+
+
+def _drop_chars(nodes: list[dict], k: int) -> list[dict]:
+    """The inline nodes with their first ``k`` characters of text removed."""
+    out = []
+    for n in nodes:
+        if k <= 0:
+            out.append(n)
+            continue
+        ln = len(plain([n]))
+        if ln <= k:
+            k -= ln
+        elif n["t"] == "text":
+            out.append(text(n["v"][k:]))
+            k = 0
+        elif isinstance(n.get("c"), list):
+            out.append(dict(n, c=_drop_chars(n["c"], k)))
+            k = 0
+        else:
+            out.append(n)
+            k = 0
+    # a caption begins with its words, not the space after the label
+    if out and out[0]["t"] == "text":
+        out[0] = text(out[0]["v"].lstrip())
+    return _merge(out)
 
 
 def _parse_date(s: str) -> str | None:
@@ -599,6 +633,68 @@ def _split_text(s: str) -> list[dict]:
     return out
 
 
+CITE_PAREN_RE = re.compile(r"\((\d{1,3}(?:\s*[-–,]\s*\d{1,3})*)\)")
+
+
+def link_paren_cites(record: dict) -> int:
+    """Read '(1, 2)' and '(7-12)' as citations, for manuscripts that cite in
+    parentheses rather than brackets or superscripts.
+
+    Only used when the text has no bracketed or superscript citations at all,
+    and a group counts only when every number in it is a reference in the
+    list, so '(2018)' or '(n = 3)' is never touched. Each converted group is
+    counted in a flag for the editor to look over."""
+    ids = {r["id"] for r in record.get("references", [])}
+    if not ids:
+        return 0
+    from .model import walk_inlines
+    if any(n.get("t") == "cite" for n in walk_inlines(record)):
+        return 0
+    count = 0
+
+    def split(v: str) -> list[dict]:
+        nonlocal count
+        out, pos = [], 0
+        for m in CITE_PAREN_RE.finditer(v):
+            nums = expand_cites(m.group(1))
+            if not nums or any(f"ref{k}" not in ids for k in nums):
+                continue
+            if m.start() > pos:
+                out.append(text(v[pos:m.start()]))
+            out.append({"t": "cite", "refs": [f"ref{k}" for k in nums], "v": m.group(0), "form": "paren"})
+            count += 1
+            pos = m.end()
+        if not out:
+            return [text(v)] if v else []
+        if pos < len(v):
+            out.append(text(v[pos:]))
+        return out
+
+    def fix(obj):
+        if isinstance(obj, list):
+            new = []
+            for el in obj:
+                if isinstance(el, dict) and el.get("t") == "text" and isinstance(el.get("v"), str):
+                    new.extend(split(el["v"]))
+                else:
+                    fix(el)
+                    new.append(el)
+            obj[:] = new
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                if isinstance(v, (list, dict)):
+                    fix(v)
+
+    for key in ("body", "figures", "tables", "abstract", "declarations", "footnotes"):
+        if key in record:
+            fix(record[key])
+    if count:
+        record["flags"].append(flag("cite-paren", "info",
+            f"{count} citations written in parentheses, such as '(1, 2)', were linked to the reference list. "
+            "Each group was linked only because every number in it is a listed reference.", "references"))
+    return count
+
+
 # ============================================================ main import
 
 def import_docx(docx_path: Path, media_out: Path, cite_superscript_source: bool = False) -> dict:
@@ -704,6 +800,7 @@ def _assemble(record: dict, blocks: list[tuple[str | None, dict]], ctx: Ctx, tmp
     _body(record, blocks[body_start:end], ctx, tmp, media_out, cite_sup)
     if refs_i is not None:
         _references(record, blocks[refs_i + 1:], ctx)
+        link_paren_cites(record)
 
 
 def _front_matter(record: dict, blocks: list, ctx: Ctx, flags: list) -> None:
@@ -911,7 +1008,13 @@ def _body(record: dict, blocks: list, ctx: Ctx, tmp: Path, media_out: Path, cite
             level, attr, inl = b["c"]
             nodes = conv_inlines(inl, ctx)
             key = declaration_key(plain(nodes))
-            if key:
+            if key and record["declarations"].get(key):
+                # A second heading for the same declaration ("Declaration
+                # Statement", then "Disclosure statement"): its wording is kept
+                # as a bold lead inside the one declaration.
+                decl_target, decl_level = record["declarations"][key], level
+                decl_target.append({"t": "para", "c": [{"t": "strong", "c": [text(plain(nodes).strip())]}]})
+            elif key:
                 record["declarations"][key] = record["declarations"].get(key) or []
                 decl_target, decl_level = record["declarations"][key], level
                 record.setdefault("declaration_headings", {})[key] = plain(nodes).strip()
@@ -1140,7 +1243,7 @@ def _make_figure(record, img, cap_nodes, auto_n, tmp: Path, media_out: Path, fla
     attr, alt_inl, (src, _title) = img["c"]
     alt = plain(conv_inlines(alt_inl, Ctx())).strip()
     label, cap = _split_label_text(cap_nodes) if cap_nodes else ("", [])
-    num = re.search(r"\d+", label).group(0) if label else str(auto_n)
+    num = re.search(r"\d+[a-z]?", label).group(0) if label else str(auto_n)
     fid = f"fig{num}"
     if any(f["id"] == fid for f in record["figures"]):
         flags.append(flag("duplicate-figure", "blocked", f"Two figures are labelled Figure {num}.", "figures"))
@@ -1198,6 +1301,12 @@ def _references(record: dict, blocks: list, ctx: Ctx) -> None:
         if not raw_full:
             continue
         label, raw = references.split_label(raw_full)
+        if not label:
+            # A bare "1 S.C. Houghton, ..." numbers the list too, but only a
+            # number that is the entry's own position is taken as its label.
+            m = re.match(r"^\s*(\d{1,3})\s+(?=\S)", raw_full)
+            if m and int(m.group(1)) == len(refs) + 1:
+                label, raw = m.group(1), raw_full[m.end():].strip()
         if label and int(label) != len(refs) + 1:
             record["flags"].append(flag("reference-numbering", "blocked",
                                         f"Reference numbered {label} appears in position {len(refs) + 1}.", "references"))

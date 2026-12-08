@@ -74,17 +74,19 @@ class Builder:
             elif t == "br":
                 self._text(parent, " ")
             elif t == "cite":
-                sup = (self.prof.data.get("references") or {}).get("in_text", "bracket") == "superscript"
+                form = (self.prof.data.get("references") or {}).get("in_text", "bracket")
+                sup = form == "superscript"
+                opening, closing = ("(", ")") if form == "paren" else ("[", "]")
                 host = etree.SubElement(parent, "sup") if sup else parent
                 if not sup:
-                    self._text(host, "[")
+                    self._text(host, opening)
                 for txt, rid in cite_parts(n["refs"], self.labels):
                     if rid:
                         etree.SubElement(host, "xref", {"ref-type": "bibr", "rid": rid}).text = txt
                     else:
-                        self._text(host, txt)
+                        self._text(host, ", " if form == "paren" and txt == "," else txt)
                 if not sup:
-                    self._text(host, "]")
+                    self._text(host, closing)
             elif t == "xref":
                 if n["target"] in self.kinds:
                     etree.SubElement(parent, "xref", {"ref-type": self.kinds[n["target"]], "rid": n["target"]}).text = n["v"]

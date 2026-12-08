@@ -203,15 +203,20 @@ def epub_date(iso: str) -> str:
 def format_references(record: dict, profile: Profile) -> list[dict]:
     """Each reference with the inlines to print and how they were produced."""
     items = []
+    # A journal whose model prints each reference as the authors typed it
+    # (references.keep_source_text) gets the typed text, never a restyling.
+    keep = bool((profile.data.get("references") or {}).get("keep_source_text"))
     for r in record.get("references", []):
-        if r.get("csl"):
+        if r.get("csl") and not keep:
             items.append(dict(r["csl"], id=r["id"]))
     formatted = references.format_with_csl(items, profile.csl_path()) if items else {}
     out = []
     for r in record.get("references", []):
         entry = {"id": r["id"], "label": r["label"], "raw": r["raw"], "mode": "raw", "note": ""}
         pand = formatted.get(r["id"])
-        if r.get("csl") and pand:
+        if keep:
+            entry.update(c=[text(r["raw"])], note="typed text kept (journal prints references as supplied)")
+        elif r.get("csl") and pand:
             nodes = conv_inlines(pand, Ctx())
             ok, why = references.formatted_keeps_content(r["csl"], plain(nodes))
             if ok:
@@ -223,7 +228,14 @@ def format_references(record: dict, profile: Profile) -> list[dict]:
             if r.get("csl"):
                 entry["note"] = "CSL formatting unavailable (Pandoc citeproc did not run); typed text kept"
         if r.get("doi"):
-            entry["c"] = link_doi(entry["c"], r["doi"])
+            linked = link_doi(entry["c"], r["doi"])
+            if linked is entry["c"] and r.get("doi_source"):
+                # A DOI the editor checked and recorded (references_patch with
+                # doi_source) for a reference typed without one: it follows
+                # the typed text as a doi.org link.
+                linked = list(entry["c"]) + [text(" "), {"t": "link", "url": "https://doi.org/" + r["doi"],
+                                                         "c": [text("https://doi.org/" + r["doi"])]}]
+            entry["c"] = linked
         if r.get("epub"):
             # The online date of an item whose volume carries a later year,
             # in the NLM form ("Epub 2026 Jul 1"). Set by an editor, with the
@@ -335,6 +347,12 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
                   "cite_box": False, "date_format": "long",
                   **(layout.get("house") or {})},
     }
+    if style["house"].get("heading_numbering"):
+        # A manuscript that numbers its own headings keeps its numbers; the
+        # journal's automatic numbering would print them twice.
+        heads = [plain(b.get("c")) for b in record.get("body", []) if b.get("t") == "heading"]
+        if heads and sum(bool(re.match(r"^\s*\d+(\.\d+)*\.?\s", h)) for h in heads) >= max(1, len(heads) // 2):
+            style["house"]["heading_numbering"] = False
     for k in ("top", "bottom", "inside", "outside"):
         style["margins"][k] = _length(style["margins"][k])
     style["column_gap"] = _length(style["column_gap"])
@@ -423,7 +441,9 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
     render_notes = []
     for t in record["tables"]:
         wide = columns == 2 and (t["cols"] > 4 or _row_chars(t) > 70)
-        long = len(t["rows"]) > LONG_TABLE_ROWS
+        # A table longer than this leaves the columns and runs over pages;
+        # shorter ones float whole (layout.long_table_rows, default 28).
+        long = len(t["rows"]) > int(layout.get("long_table_rows", LONG_TABLE_ROWS))
         tables[t["id"]] = dict(t, wide=wide, long=long,
                                caption=_prepare_inlines(t["caption"], ctx),
                                head=[[_prepare_inlines(c, ctx) for c in r] for r in t["head"]],
@@ -478,7 +498,8 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
                      "issn_line": " · ".join(issn_bits), "url": j.get("homepage") or "",
                      "issn_lines": ([f"e-ISSN {j['issn_online']}"] if j.get("issn_online") else [])
                                    + ([f"Print ISSN {j['issn_print']}"] if j.get("issn_print") else []),
-                     "logo": "logo" + logo.suffix if logo else None},
+                     "logo": "logo" + logo.suffix if logo else None,
+                     "publisher_logo": None},  # set by write_sources from branding.publisher_logo
         "article_type_label": atype.get("label", record["article_type"]),
         "article_line": " · ".join(b for b in line_bits if b),
         "doi_url": doi_url,
@@ -515,6 +536,16 @@ def build_view(record: dict, profile: Profile, watermark: str | None) -> tuple[d
         "qr": None,             # set by write_sources when a QR code is drawn
         "qr_url": (record.get("urls") or {}).get("landing_live") or j.get("homepage") or None,
         "license_badge": None,  # set by write_sources from branding.license_badge
+        # "Volume 1, Issue 1, 2026, Pages 1–18" (masthead: crbt)
+        "issue_line": ", ".join(b for b in (
+            f"Volume {pub.get('volume') or (INSERT.format('volume') if insert else '')}" if pub.get("volume") or insert else None,
+            f"Issue {pub.get('issue') or (INSERT.format('issue') if insert else '')}" if pub.get("issue") or insert else None,
+            str(pub.get("year") or (INSERT.format("year") if insert else "")) or None,
+            (f"Article {loc}" if (data.get("numbering") or {}).get("model") == "article-number" else f"Pages {loc}") if loc
+            else (f"Pages {INSERT.format('pages')}" if insert else None)) if b),
+        # co-author contact lines printed under the abstract (house.front_notes)
+        "contacts": [{"name": a["full_name"], "email": a["email"]} for a in record["authors"]
+                     if a.get("email") and not a.get("corresponding")],
     }
     facts = {"references": refs, "math_failed": [e for e in exprs if e not in math], "notes": render_notes,
              "tables": {k: {"wide": v["wide"], "long": v["long"]} for k, v in tables.items()}}
@@ -574,6 +605,10 @@ def write_sources(view: dict, profile: Profile, record_media: Path, out_dir: Pat
         if svg:
             (out_dir / "qr.svg").write_text(svg, encoding="utf-8")
             view["qr"] = "qr.svg"
+    plogo = profile.asset_path("publisher_logo")
+    if plogo:
+        shutil.copyfile(plogo, out_dir / ("publisher-logo" + plogo.suffix))
+        view["masthead"]["publisher_logo"] = "publisher-logo" + plogo.suffix
     badge = profile.asset_path("license_badge")
     if badge and house.get("cite_box"):
         shutil.copyfile(badge, out_dir / ("license-badge" + badge.suffix))

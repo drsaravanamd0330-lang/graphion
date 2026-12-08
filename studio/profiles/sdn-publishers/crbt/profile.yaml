@@ -1,0 +1,96 @@
+# Cancer Research and Biological Therapeutics (CRBT), SDN Publishers.
+# Built 2026-12-08 from the journal's model layout (model.pdf: the article
+# "Targeting Progesterone Receptor in Breast Cancer" set as Volume 1, Issue 1,
+# 2026, Pages 1-18). Values marked "verify" were read from that model and have
+# not been confirmed by the editor. Studio never invents an ISSN, DOI prefix
+# or licence: the model prints none of them, so they stay empty.
+profile_version: 1
+journal:
+  title: "Cancer Research and Biological Therapeutics"   # from the model masthead
+  abbreviation: "Cancer Res Biol Ther"                   # verify: official abbreviation
+  homepage: ""                                           # verify: the model prints no URL
+  language: en
+  issn_print:  {value: "", verified: false}
+  issn_online: {value: "", verified: false}
+  editor_in_chief: ""
+branding:
+  logo: logo.png                     # CRBT logo, right of the masthead (from the model)
+  publisher_logo: publisher-logo.png # SDN Publishers logo, left of the masthead (from the model)
+  # Colours read from the model: masthead title, rule and article-type box
+  # 2E5C8A; abstract shading E6EDF5.
+  colors: {primary: "#2E5C8A", accent: "#2E5C8A", rule: "#2E5C8A", muted: "#555555", ink: "#000000",
+           link: "#1F5FA8", shade: "#E6EDF5", frame: "#2E5C8A"}
+  fonts: {body: "Liberation Sans", heading: "Liberation Sans", sans: "Liberation Sans", size: 9}
+layout:
+  page: a4
+  margins: {top: 20mm, bottom: 18mm, inside: 15mm, outside: 15mm}
+  columns: 2
+  column_gap: 6mm
+  running_header: "{journal_title}"
+  running_header_even: "{journal_title}"
+  # The model's footer: "2 | Cancer Research and Biological Therapeutics 2026, 1 (1), 1–18"
+  footer: "{journal_title} {year}, {volume} ({issue}), {locator}"
+  table_font_size: 8
+  long_table_rows: 45          # a table of up to 45 rows floats whole (Table 5 has 37)
+  house:
+    masthead: crbt                 # publisher logo, journal name and issue line, journal logo, blue rule, article-type box
+    title_case: as-is
+    title_size: 18
+    title_align: left
+    abstract_box: shaded-rule      # shaded panel with a rule above, no heading
+    keywords_label: "Keywords:"
+    header_style: crbt             # journal name and article type over a hairline
+    footer_style: crbt             # "2 | journal year, vol (issue), pages"
+    heading_color: ink
+    heading_numbering: true        # "1 Introduction", "1.1 Dataset Collection"
+    first_line_indent: 0
+    front_notes: true              # correspondence and affiliations under the abstract, full width
+    missing: insert                # print "[Insert ...]" in the proof where a value is missing
+article_types:
+  original-research:
+    label: Research Article
+    template: research
+    abstract: {required: true, structured: false, max_words: 350}
+    keywords: {min: 3, max: 8}
+    required_declarations: [conflicts, funding]
+  review:
+    label: Review Article
+    template: review
+    abstract: {required: true, structured: false, max_words: 350}
+    keywords: {min: 3, max: 10}
+    required_declarations: [conflicts]
+  case-report:
+    label: Case Report
+    template: case-report
+    abstract: {required: true, structured: false, max_words: 250}
+    keywords: {min: 3, max: 6}
+    required_declarations: [conflicts, consent]
+  editorial:
+    label: Editorial
+    template: editorial
+    columns: 1
+    abstract: {required: false}
+    keywords: {min: 0, max: 6}
+    required_declarations: [conflicts]
+# the manuscript and the model print the competing-interest statements before funding
+declarations_order: [conflicts, funding, contributions, data_availability, acknowledgements, ethics, consent, trial_registration]
+references:
+  csl: vancouver-nlm.csl
+  in_text: paren              # the model cites as "(1, 2)" and "(7-12)"
+  keep_source_text: true      # print each reference exactly as the authors typed it
+numbering:
+  model: pages                # the model gives a page range (1-18)
+  locator_format: "{first_page}–{last_page}"
+license:
+  verified: false             # the model prints no licence
+  default: {}
+policies:
+  open_access: null           # verify
+urls: {}
+crossref:
+  doi_prefix: ""
+  depositor_name: ""
+  depositor_email: ""
+  registrant: ""
+jats:
+  publisher_loc: ""

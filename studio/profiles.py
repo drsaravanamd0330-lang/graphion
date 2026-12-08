@@ -164,8 +164,8 @@ def validate_profile_data(data: dict) -> list[str]:
     if layout.get("columns") not in (None, 1, 2):
         problems.append("layout.columns must be 1 or 2")
     refs = data.get("references") or {}
-    if refs.get("in_text") not in (None, "bracket", "superscript"):
-        problems.append("references.in_text must be bracket or superscript")
+    if refs.get("in_text") not in (None, "bracket", "superscript", "paren"):
+        problems.append("references.in_text must be bracket, superscript or paren")
     model = (data.get("numbering") or {}).get("model")
     if model not in (None, "article-number", "pages"):
         problems.append("numbering.model must be article-number or pages")
