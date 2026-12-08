@@ -199,6 +199,34 @@ uses all of them:
 | `cite_box` | `true`: "Cite this article" box and the licence badge (`branding.license_badge`) on the last page |
 | `date_format` | `long` (default, 1 July 2026) or `dotted` (01.07.2026) |
 
+The CRBT profile (`sdn-publishers/crbt`, Cancer Research and Biological
+Therapeutics, from its model PDF) adds:
+
+| key | values |
+| --- | --- |
+| `masthead: crbt` | publisher logo (`branding.publisher_logo`) and journal logo either side of the journal name and "Volume, Issue, Year, Pages"; a rule; the article type on a bar |
+| `abstract_box: shaded-rule` | a rule over a shaded panel with no heading |
+| `header_style: crbt` / `footer_style: crbt` | journal name and article type over a hairline; "2 \| Journal 2026, 1 (1), 1–20" at the outer corner |
+| `heading_numbering` | `true`: "1 Introduction", "2.1 Dataset Collection" (left off when the manuscript numbers its own headings) |
+| `front_notes` | `true`: corresponding author, co-author emails and affiliations under the abstract |
+| `docx_figures` | `column`: the Word file sets every figure at column width (height capped at 120 mm) instead of spanning wide ones across the page |
+
+Two reference settings go with it: `references.in_text: paren` prints citations
+as "(1, 2)", and `references.keep_source_text: true` prints every reference
+exactly as the authors typed it, never restyled. `layout.long_table_rows`
+(default 28) sets how long a table may be before it leaves the columns.
+
+### Citations and reference links
+
+The importer reads citations written as `[1]`, as superscripts, or, when the
+manuscript uses neither, as `(1, 2)` and `(7-12)`. A group in parentheses is a
+citation only when every number in it is a reference in the list, so `(2018)`
+and `(n = 3)` stay text; the count is reported for the editor. Every citation
+links to its entry and every entry links back to where it is first cited, in
+the PDF, the HTML and the Word file. A DOI the editor has checked can be added
+to a reference typed without one, and prints as a doi.org link after it:
+`references_patch: {ref3: {doi: "10.3390/cancers14102569", doi_source: "Crossref ..."}}`.
+
 The QR code needs the `segno` package (in the requirements); without it the
 box prints no code. A required declaration the article lacks prints as
 `[Insert ... statement]` when `missing: insert` is set.

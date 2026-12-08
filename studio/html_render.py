@@ -51,8 +51,10 @@ def inl(nodes: list[dict] | None, ctx: Ctx) -> Markup:
         elif t == "br":
             out.append("<br>")
         elif t == "cite":
+            sep = ", " if ctx.cite_form == "paren" else ","
             parts = "".join(
-                f'<a href="{ctx.ref_href}{escape(rid)}" role="doc-biblioref">{escape(txt)}</a>' if rid else str(escape(txt))
+                f'<a href="{ctx.ref_href}{escape(rid)}" role="doc-biblioref">{escape(txt)}</a>' if rid
+                else (sep if txt == "," else str(escape(txt)))
                 for txt, rid in cite_parts(n["refs"], ctx.labels))
             anchors = "".join(f'<span id="{escape(a)}"></span>' for a in n.get("anchors", []))
             parts = anchors + parts
@@ -60,6 +62,8 @@ def inl(nodes: list[dict] | None, ctx: Ctx) -> Markup:
                 if out and out[-1].endswith(" "):
                     out[-1] = out[-1].rstrip(" ")
                 out.append(f'<sup class="cite">{parts}</sup>')
+            elif ctx.cite_form == "paren":
+                out.append(f'<span class="cite">({parts})</span>')
             else:
                 out.append(f'<span class="cite">[{parts}]</span>')
         elif t == "xref":

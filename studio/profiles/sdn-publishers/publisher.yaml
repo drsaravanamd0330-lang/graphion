@@ -1,0 +1,6 @@
+# Publisher record. Edit the values here or from the Journals screen.
+# Name read from the logo on the CRBT model layout (model.pdf, 2026-12-08).
+name: SDN Publishers
+short_name: SDN
+url: ""            # publisher homepage: fill in the verified address
+country: ""

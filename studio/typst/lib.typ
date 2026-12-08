@@ -20,7 +20,9 @@
 
 #let cite-parts(parts) = {
   for p in parts {
-    if p.at(1) == none { p.at(0) } else { link(label(p.at(1)), text(fill: C("link"), p.at(0))) }
+    // "(1, 2)" spaces its commas, as the paren style's model sets them.
+    if p.at(1) == none { if D.cite_form == "paren" and p.at(0) == "," [, ] else { p.at(0) } }
+    else { link(label(p.at(1)), text(fill: C("link"), p.at(0))) }
   }
 }
 
@@ -39,6 +41,7 @@
       // The first citation of a reference is where its entry links back to.
       for a in n.at("anchors", default: ()) [#metadata(a)#label(a)]
       if D.cite_form == "superscript" { super(typographic: false, cite-parts(n.parts)) }
+      else if D.cite_form == "paren" { [(] + cite-parts(n.parts) + [)] }
       else { [\[] + cite-parts(n.parts) + [\]] }
     }
     else if t == "xref" {
@@ -165,11 +168,55 @@
       rule
       v(-1pt)
       grid(columns: (1fr, auto), align: (left + horizon, right + horizon),
-        text(size: 8.5pt, weight: "bold", link(m.url, m.url.replace("https://", "").replace("http://", ""))),
+        text(size: 8.5pt, weight: "bold", if m.url != "" { link(m.url, m.url.replace("https://", "").replace("http://", "")) }),
         text(size: 10.5pt, weight: "bold", fill: C("accent"), D.article_type_label))
       v(-2pt)
       line(length: 100%, stroke: 0.6pt + C("rule"))
     })
+}
+
+// CRBT-style masthead: publisher logo at the left, journal logo at the
+// right, between them the journal name in the house colour over the issue
+// line; a rule in the house colour; the article type in white on a bar.
+#let crbt-masthead = {
+  let m = D.masthead
+  grid(columns: (52pt, 1fr, 52pt), align: (left + horizon, center + horizon, right + horizon),
+    if m.publisher_logo != none { image(m.publisher_logo, width: 42pt, alt: m.publisher + " logo") } else [],
+    {
+      text(font: S.fonts.sans, size: 15pt, weight: "bold", fill: C("primary"), hyphenate: false, m.journal_title)
+      linebreak()
+      text(font: S.fonts.sans, size: 8.5pt, D.issue_line)
+      if D.doi_url != none { linebreak(); text(font: S.fonts.sans, size: 7.5pt, link(D.doi_url, D.doi_url)) }
+      else if D.doi_placeholder != none { linebreak(); text(font: S.fonts.sans, size: 7.5pt, [DOI: #D.doi_placeholder]) }
+    },
+    if m.logo != none { image(m.logo, width: 42pt, alt: m.journal_title + " logo") } else [])
+  v(1pt)
+  line(length: 100%, stroke: 1.2pt + C("rule"))
+  v(6pt)
+  block(fill: C("primary"), inset: (x: 7pt, y: 4.5pt), width: 200pt,
+    text(font: S.fonts.sans, size: 8.5pt, weight: "bold", fill: white, upper(D.article_type_label)))
+}
+
+// Corresponding author, co-author contacts and affiliations, full width
+// under the abstract, as the CRBT model sets them.
+#let front-notes = {
+  set text(size: S.size * 0.8pt)
+  set par(first-line-indent: 0pt, justify: false, spacing: 0.35em, leading: 0.4em)
+  line(length: 100%, stroke: 0.6pt + C("ink"))
+  v(-2pt)
+  if D.corresponding.len() > 0 {
+    par(underline[\*Corresponding author#if D.corresponding.len() > 1 [s]])
+    for c in D.corresponding { par[#c.name#if c.email != none [ #text(font: "DejaVu Sans")[✉]: #c.email]] }
+  }
+  if D.contacts.len() > 0 {
+    par(underline[Co-authors])
+    for c in D.contacts { par[#c.name: #c.email] }
+  }
+  for a in D.affiliations { par[#super(typographic: false, a.label)#a.text] }
+  if D.license != none {
+    v(3pt)
+    par[#D.license.statement #if D.license.url != none [#link(D.license.url, D.license.url)]]
+  }
 }
 
 #let masthead = {
@@ -178,7 +225,7 @@
     set text(fill: white, font: S.fonts.sans)
     grid(columns: if m.logo != none { (26pt, 1fr, auto) } else { (1fr, auto) }, column-gutter: 8pt, align: horizon,
       ..if m.logo != none { (image(m.logo, height: 26pt, alt: m.journal_title + " logo"),) } else { () },
-      [#text(size: 11.5pt, weight: "bold", m.journal_title) \ #text(size: 7pt, m.issn_line + if m.issn_line != "" and m.url != "" [ · ] + link(m.url, m.url))],
+      [#text(size: 11.5pt, weight: "bold", m.journal_title) \ #text(size: 7pt, m.issn_line + if m.issn_line != "" and m.url != "" [ · ] + if m.url != "" { link(m.url, m.url) })],
       align(right, text(size: 7pt, m.publisher)))
   })
   if H.masthead == "boxed" {
@@ -199,8 +246,10 @@
       })))
   } else if H.masthead == "ajomr" {
     ajomr-masthead
+  } else if H.masthead == "crbt" {
+    crbt-masthead
   } else { band }
-  if H.masthead != "ajomr" {
+  if H.masthead not in ("ajomr", "crbt") {
   v(5pt)
   grid(columns: (1fr, auto), align: (left + horizon, right + horizon),
     text(font: S.fonts.sans, size: 8pt, weight: "bold", fill: C("accent"), upper(D.article_type_label)),
@@ -236,6 +285,19 @@
       secs2
       kw2
     })
+  } else if H.abstract_box == "shaded-rule" {
+    // A rule above a light shaded panel; no heading, keywords inside.
+    let secs3 = for s in D.abstract.sections {
+      par(justify: true)[#if s.label != none [#text(weight: "bold")[#s.label:] ]#inl(s.c)]
+    }
+    line(length: 100%, stroke: 1.2pt + C("ink"))
+    v(-6pt)
+    block(width: 100%, fill: C("shade"), inset: (x: 6pt, y: 6pt), {
+      set text(size: S.size * 1pt)
+      set par(first-line-indent: 0pt, spacing: 0.55em)
+      secs3
+      if D.keywords != "" { v(3pt); par(justify: false)[#text(weight: "bold")[#H.keywords_label] #D.keywords] }
+    })
   } else if H.abstract_box == "framed" {
     // Double rule frame in the accent colour.
     block(width: 100%, stroke: 2.2pt + C("accent"), inset: 2pt,
@@ -252,7 +314,7 @@
 // "Access this article online": home page, QR code, history dates and DOI.
 #let access-box = {
   let frame = 0.7pt + C("frame")
-  let home = [Home page: \ #link(D.masthead.url, text(fill: C("link"), weight: "bold", underline(D.masthead.url)))]
+  let home = [Home page: \ #if D.masthead.url != "" { link(D.masthead.url, text(fill: C("link"), weight: "bold", underline(D.masthead.url))) }]
   let qr = [#text(weight: "bold")[Quick Response code] \
     #if D.qr != none { image(D.qr, width: 48pt, alt: "QR code linking to " + D.qr_url) }]
   let dates = D.history.map(d => [#text(weight: if d.at(0) == "Received" { "regular" } else { "bold" })[#d.at(0):]#d.at(1)])
@@ -277,7 +339,14 @@
   if D.title_original != none {
     block(above: 4pt, text(size: 12pt, style: "italic", fill: C("muted"), lang: D.title_original_lang, inl(D.title_original)))
   }
-  if H.masthead == "ajomr" {
+  if H.masthead == "crbt" {
+    v(5pt)
+    block(par(justify: false, text(size: S.size * 1.1pt, weight: "bold", author-line)))
+    v(6pt)
+    abstract-block
+    if H.at("front_notes", default: false) { v(8pt); front-notes }
+    v(6pt)
+  } else if H.masthead == "ajomr" {
     // Bold byline; affiliations in black; correspondence and dates are
     // printed in the column note and the access box instead.
     v(6pt)
@@ -313,10 +382,12 @@
 #set document(title: D.document_title, author: D.meta_authors, keywords: D.keyword_list)
 #set text(font: S.fonts.body, size: S.size * 1pt, lang: D.lang, hyphenate: true)
 #set par(justify: true, leading: 0.55em, spacing: 0.75em, first-line-indent: (amount: H.first_line_indent * 1em, all: false))
+#set heading(numbering: if H.at("heading_numbering", default: false) { "1.1" } else { none })
+#let hnum(it) = if it.numbering != none { counter(heading).display(it.numbering) + [ ] }
 #show heading: set text(font: S.fonts.heading, fill: C(H.heading_color), hyphenate: false)
-#show heading.where(level: 1): it => block(above: 1.1em, below: 0.6em, sticky: true, text(size: S.size * 1.12pt, weight: "bold", it.body))
-#show heading.where(level: 2): it => block(above: 0.9em, below: 0.5em, sticky: true, text(size: S.size * 1pt, weight: "bold", style: "italic", it.body))
-#show heading.where(level: 3): it => block(above: 0.8em, below: 0.4em, sticky: true, text(size: S.size * 1pt, style: "italic", it.body))
+#show heading.where(level: 1): it => block(above: 1.1em, below: 0.6em, sticky: true, text(size: S.size * 1.12pt, weight: "bold", hnum(it) + it.body))
+#show heading.where(level: 2): it => block(above: 0.9em, below: 0.5em, sticky: true, text(size: S.size * 1pt, weight: "bold", style: if H.masthead == "crbt" { "normal" } else { "italic" }, hnum(it) + it.body))
+#show heading.where(level: 3): it => block(above: 0.8em, below: 0.4em, sticky: true, text(size: S.size * 1pt, style: "italic", hnum(it) + it.body))
 #show figure.where(kind: table): set figure.caption(position: top)
 #show figure.caption: set align(left)
 #show figure.caption: set text(size: S.size * 0.85pt)
@@ -339,7 +410,14 @@
   columns: S.columns,
   header: context {
     let p = counter(page).get().first()
-    if H.header_style == "band" {
+    if H.header_style == "crbt" {
+      if p > 1 {
+        set text(size: 7.5pt, font: S.fonts.sans)
+        grid(columns: (1fr, auto), align: (left + bottom, right + bottom), D.header.odd, D.article_type_label)
+        v(-5pt)
+        line(length: 100%, stroke: 0.4pt + C("ink"))
+      }
+    } else if H.header_style == "band" {
       // A coloured band across the text width with the running head in
       // white italic, on every page.
       block(width: 100%, fill: C("band"), inset: (y: 2.2pt), align(center,
@@ -360,7 +438,11 @@
   },
   footer: context {
     let p = counter(page).get().first()
-    if H.footer_style == "page-word" {
+    if H.footer_style == "crbt" {
+      // "2 | Journal 2026, 1 (1), 1–18", outside corner of the page.
+      set text(size: 7.5pt, font: S.fonts.sans)
+      if calc.even(p) { align(left)[#p | #D.footer] } else { align(right)[#D.footer | #p] }
+    } else if H.footer_style == "page-word" {
       // "1 | P a g e" under a hairline, on every page.
       line(length: 100%, stroke: 0.4pt + luma(190))
       v(-4pt)
@@ -397,7 +479,7 @@
 // ------------------------------------------------------------------ back matter
 
 #if D.supplementary.len() > 0 {
-  heading(level: 2)[Supplementary Material]
+  heading(level: 2, numbering: none)[Supplementary Material]
   set par(justify: false)
   for s in D.supplementary [#par[#s.label: #link(s.url, s.url)#if s.description != "" [ (#s.description)]]]
 }
@@ -409,7 +491,7 @@
 }
 
 #if D.references.len() > 0 {
-  heading(level: 1)[References]
+  heading(level: 1, numbering: none)[References]
   set text(size: S.size * 0.85pt)
   set par(first-line-indent: 0pt, justify: false)
   for r in D.references {
