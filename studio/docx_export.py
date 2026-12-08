@@ -240,11 +240,15 @@ def build_docx(view: dict, fulltext: Path, logo: Path | None, out: Path, timesta
     col_w = (text_w - Mm(gap) * (cols_n - 1)) / cols_n if cols_n > 1 else text_w
     max_h = sec.page_height - sec.top_margin - sec.bottom_margin - Mm(45)
     fig_wide = [bool(v.get("wide")) for v in (view.get("figures") or {}).values()]
+    # house.docx_figures: column keeps every figure inside its column, as the
+    # CRBT model sets them; the default follows the PDF's wide figures.
+    in_col = H.get("docx_figures") == "column"
+    col_h = Mm(120)
     fig_paras = [p for p in doc.paragraphs
                  if "CaptionedFigure" in _pstyle(p._p) and p._p.find(".//" + qn("w:drawing")) is not None]
     for n, p in enumerate(fig_paras):
-        wide_fig = (fig_wide[n] if n < len(fig_wide) else False) and cols_n > 1
-        _fit_drawing(p._p, int(text_w if wide_fig else col_w), int(max_h))
+        wide_fig = (fig_wide[n] if n < len(fig_wide) else False) and cols_n > 1 and not in_col
+        _fit_drawing(p._p, int(text_w if wide_fig else col_w), int(max_h if wide_fig else col_h))
         pf = p.paragraph_format
         pf.first_line_indent, pf.left_indent = Pt(0), Pt(0)
         pf.keep_with_next = True

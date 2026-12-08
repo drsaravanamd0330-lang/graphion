@@ -45,6 +45,7 @@ layout:
     heading_numbering: true        # "1 Introduction", "1.1 Dataset Collection"
     first_line_indent: 0
     front_notes: true              # correspondence and affiliations under the abstract, full width
+    docx_figures: column           # Word file: every figure at column width, as in the model
     missing: insert                # print "[Insert ...]" in the proof where a value is missing
 article_types:
   original-research:

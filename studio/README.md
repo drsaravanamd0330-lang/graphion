@@ -209,6 +209,7 @@ Therapeutics, from its model PDF) adds:
 | `header_style: crbt` / `footer_style: crbt` | journal name and article type over a hairline; "2 \| Journal 2026, 1 (1), 1–20" at the outer corner |
 | `heading_numbering` | `true`: "1 Introduction", "2.1 Dataset Collection" (left off when the manuscript numbers its own headings) |
 | `front_notes` | `true`: corresponding author, co-author emails and affiliations under the abstract |
+| `docx_figures` | `column`: the Word file sets every figure at column width (height capped at 120 mm) instead of spanning wide ones across the page |
 
 Two reference settings go with it: `references.in_text: paren` prints citations
 as "(1, 2)", and `references.keep_source_text: true` prints every reference
